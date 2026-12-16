@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0F172A" />
+      <stop offset="100%" stop-color="#1E293B" />
+    </linearGradient>
+    <linearGradient id="gold" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#F59E0B" />
+      <stop offset="100%" stop-color="#D97706" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)" />
+  <!-- German tricolor subtle ribbon arc -->
+  <rect x="96" y="96" width="320" height="16" rx="8" fill="#111827" />
+  <rect x="96" y="116" width="320" height="16" rx="8" fill="#DC2626" />
+  <rect x="96" y="136" width="320" height="16" rx="8" fill="#F59E0B" />
+  <!-- Stylized Owl / Book Emblem -->
+  <path d="M136 204 C136 184 152 172 172 172 L248 172 L248 392 L172 392 C152 392 136 378 136 358 Z" fill="#F8FAFC" />
+  <path d="M376 204 C376 184 360 172 340 172 L264 172 L264 392 L340 392 C360 392 376 378 376 358 Z" fill="#E2E8F0" />
+  <rect x="246" y="172" width="20" height="220" fill="url(#gold)" rx="4" />
+  <!-- Owl Glasses Motif -->
+  <circle cx="200" cy="256" r="34" fill="none" stroke="#0F172A" stroke-width="12" />
+  <circle cx="312" cy="256" r="34" fill="none" stroke="#0F172A" stroke-width="12" />
+  <path d="M234 256 L278 256" stroke="#0F172A" stroke-width="10" stroke-linecap="round" />
+  <circle cx="200" cy="256" r="12" fill="#D97706" />
+  <circle cx="312" cy="256" r="12" fill="#D97706" />
+  <!-- DA Monogram -->
+  <text x="256" y="355" text-anchor="middle" font-family="system-ui, sans-serif" font-weight="800" font-size="44" fill="#0F172A">DA</text>
+</svg>

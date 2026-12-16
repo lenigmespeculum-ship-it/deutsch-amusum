@@ -1,0 +1,6 @@
+{
+  "name": "Deutsch Amusum",
+  "description": "Application PWA interactive pour apprendre l'allemand du niveau A1 à C2 avec 14 jeux éducatifs, cours structurés, dictionnaire, podcasts, chansons et tuteur IA.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
