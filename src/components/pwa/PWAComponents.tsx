@@ -147,6 +147,15 @@ export const IOSInstallGuideModal: React.FC<{ open: boolean; onClose: () => void
   open,
   onClose,
 }) => {
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
+
   if (!open) return null;
 
   return (
@@ -155,8 +164,13 @@ export const IOSInstallGuideModal: React.FC<{ open: boolean; onClose: () => void
       role="dialog"
       aria-modal="true"
       aria-labelledby="ios-install-title"
+      onClick={onClose}
     >
-      <div className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 shadow-2xl max-h-[90vh] overflow-y-auto">
+      <div
+        className="w-full max-w-md rounded-t-3xl sm:rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 shadow-2xl max-h-[90vh] overflow-y-auto"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="sm:hidden w-10 h-1 rounded-full bg-slate-300 dark:bg-slate-700 mx-auto mb-4" aria-hidden="true" />
         <div className="flex items-start justify-between gap-4 mb-4">
           <div>
             <p className="text-xs font-semibold text-blue-600 dark:text-blue-400">
@@ -167,8 +181,9 @@ export const IOSInstallGuideModal: React.FC<{ open: boolean; onClose: () => void
             </h3>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors duration-150"
             aria-label="Fermer le guide iOS"
           >
             <X className="w-5 h-5" />
@@ -178,8 +193,9 @@ export const IOSInstallGuideModal: React.FC<{ open: boolean; onClose: () => void
         <IOSGuideSteps />
 
         <button
+          type="button"
           onClick={onClose}
-          className="mt-5 w-full min-h-[44px] rounded-xl bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 font-semibold text-sm hover:opacity-90 transition"
+          className="mt-5 w-full min-h-[44px] rounded-xl bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 font-semibold text-sm hover:opacity-90 transition duration-150"
         >
           Compris
         </button>
@@ -193,7 +209,18 @@ export const AppDownloadHubModal: React.FC<{
   onClose: () => void;
   devicePlatform: DevicePlatform;
   isIOS: boolean;
-}> = ({ open, onClose, devicePlatform, isIOS }) => {
+  isInstallable?: boolean;
+  isInstalled?: boolean;
+  onNativePwaInstall?: () => Promise<boolean>;
+}> = ({
+  open,
+  onClose,
+  devicePlatform,
+  isIOS,
+  isInstallable = false,
+  isInstalled = false,
+  onNativePwaInstall,
+}) => {
   const [view, setView] = useState<'hub' | 'ios-guide'>('hub');
   const [apkState, setApkState] = useState<ApkAvailabilityState>({
     status: 'idle',
@@ -205,6 +232,8 @@ export const AppDownloadHubModal: React.FC<{
   const [apkDownloadStarted, setApkDownloadStarted] = useState(false);
   const [apkDownloadError, setApkDownloadError] = useState<string | null>(null);
   const [copiedUrl, setCopiedUrl] = useState(false);
+  const [copiedApkUrl, setCopiedApkUrl] = useState(false);
+  const [nativeInstallDone, setNativeInstallDone] = useState(false);
 
   const checkApkAvailability = useCallback(async () => {
     if (isIOS) return;
@@ -259,15 +288,20 @@ export const AppDownloadHubModal: React.FC<{
   }, [isIOS]);
 
   useEffect(() => {
-    if (open) {
-      setView('hub');
-      setApkDownloadStarted(false);
-      setApkDownloadError(null);
-      if (!isIOS) {
-        void checkApkAvailability();
-      }
+    if (!open) return;
+    setView('hub');
+    setApkDownloadStarted(false);
+    setApkDownloadError(null);
+    setNativeInstallDone(false);
+    if (!isIOS) {
+      void checkApkAvailability();
     }
-  }, [open, isIOS, checkApkAvailability]);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, isIOS, checkApkAvailability, onClose]);
 
   if (!open) return null;
 
@@ -280,6 +314,30 @@ export const AppDownloadHubModal: React.FC<{
       }
     } catch {
       // Ignore clipboard error
+    }
+  };
+
+  const handleCopyApkLink = async () => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(OFFICIAL_APK_URL);
+        setCopiedApkUrl(true);
+        setTimeout(() => setCopiedApkUrl(false), 2000);
+      }
+    } catch {
+      // Ignore clipboard error
+    }
+  };
+
+  const handleNativePwaInstall = async () => {
+    if (!onNativePwaInstall) return;
+    try {
+      const accepted = await onNativePwaInstall();
+      if (accepted) {
+        setNativeInstallDone(true);
+      }
+    } catch {
+      // Ignore cancelled native install
     }
   };
 
@@ -301,32 +359,28 @@ export const AppDownloadHubModal: React.FC<{
   const androidCard = !isIOS ? (
     <div
       key="android"
-      className={`rounded-2xl p-4 sm:p-5 border transition ${
+      className={`rounded-2xl p-4 sm:p-5 border transition duration-150 ${
         devicePlatform === 'android'
-          ? 'bg-emerald-50/90 dark:bg-emerald-950/30 border-emerald-400 dark:border-emerald-700 shadow-sm'
+          ? 'bg-emerald-50/85 dark:bg-emerald-950/25 border-emerald-400 dark:border-emerald-700'
           : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800'
       }`}
     >
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <div className="w-11 h-11 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
-            <AndroidIcon className="w-6 h-6" />
-          </div>
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h4 className="text-base font-bold text-slate-900 dark:text-white">
-                Android (Fichier APK)
-              </h4>
-              {devicePlatform === 'android' && (
-                <span className="px-2 py-0.5 rounded-md bg-emerald-600 text-white text-[10px] font-bold">
-                  Recommandé pour votre appareil
-                </span>
-              )}
-            </div>
-            <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
-              Paquet officiel Android (.apk){sizeLabel ? ` · ${sizeLabel}` : ''}
+      <div className="flex items-start gap-3">
+        <div className="w-11 h-11 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
+          <AndroidIcon className="w-6 h-6" />
+        </div>
+        <div className="min-w-0">
+          {devicePlatform === 'android' && (
+            <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 mb-0.5">
+              Recommandé pour votre appareil
             </p>
-          </div>
+          )}
+          <h4 className="text-base font-bold text-slate-900 dark:text-white">
+            Android (Fichier APK)
+          </h4>
+          <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5 tabular-nums">
+            Paquet officiel Android (.apk){sizeLabel ? ` · ${sizeLabel}` : ''}
+          </p>
         </div>
       </div>
 
@@ -342,12 +396,12 @@ export const AppDownloadHubModal: React.FC<{
             download="deutsch-amusum.apk"
             type={APK_MIME_TYPE}
             onClick={handleApkAnchorClick}
-            className="inline-flex items-center justify-center gap-2 w-full min-h-[46px] px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm transition shadow-xs"
+            className="inline-flex items-center justify-center gap-2 w-full min-h-[46px] px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm transition duration-150 whitespace-nowrap"
           >
             <Download className="w-4 h-4 shrink-0" />
             <span>Télécharger pour Android</span>
             {sizeLabel && (
-              <span className="text-xs font-medium opacity-90">({sizeLabel})</span>
+              <span className="text-xs font-medium opacity-90 tabular-nums">({sizeLabel})</span>
             )}
           </a>
         ) : (
@@ -362,7 +416,7 @@ export const AppDownloadHubModal: React.FC<{
             <button
               type="button"
               onClick={() => void checkApkAvailability()}
-              className="inline-flex items-center justify-center gap-2 w-full min-h-[42px] px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800"
+              className="inline-flex items-center justify-center gap-2 w-full min-h-[44px] px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 transition duration-150"
             >
               <RefreshCw className="w-3.5 h-3.5" />
               <span>Réessayer la vérification APK</span>
@@ -380,19 +434,33 @@ export const AppDownloadHubModal: React.FC<{
         {apkDownloadStarted && (
           <div className="p-3.5 rounded-xl bg-white dark:bg-slate-950 border border-emerald-300 dark:border-emerald-800 text-xs text-slate-700 dark:text-slate-200 space-y-1.5">
             <p className="font-bold text-emerald-700 dark:text-emerald-400">
-              Téléchargement lancé — Comment installer l’APK sur Android :
+              Téléchargement lancé — Installation sur Android :
             </p>
-            <ol className="list-decimal pl-4 space-y-1 text-[11px]">
-              <li>Ouvrez le fichier <strong>deutsch-amusum.apk</strong> dans vos notifications ou le dossier Téléchargements.</li>
-              <li>Si Android vous le demande, activez <strong>Autoriser depuis cette source</strong> pour votre navigateur.</li>
-              <li>Appuyez sur <strong>Installer</strong>, puis ouvrez Deutsch Amusum.</li>
+            <ol className="list-decimal pl-4 space-y-1 text-[11px] leading-relaxed">
+              <li>Si votre navigateur affiche un avertissement standard, confirmez <strong>Télécharger quand même</strong>.</li>
+              <li>Ouvrez <strong>deutsch-amusum.apk</strong> dans vos notifications ou le dossier Téléchargements.</li>
+              <li>Si demandé, activez <strong>Autoriser depuis cette source</strong> pour votre navigateur, puis appuyez sur <strong>Installer</strong>.</li>
             </ol>
           </div>
         )}
 
-        <p className="text-[11px] text-slate-500 dark:text-slate-400 break-all">
-          URL APK : {OFFICIAL_APK_URL}
-        </p>
+        <div className="flex items-center justify-between gap-2 pt-0.5">
+          <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400 truncate">
+            {OFFICIAL_APK_URL}
+          </span>
+          <button
+            type="button"
+            onClick={handleCopyApkLink}
+            className="inline-flex items-center gap-1.5 min-h-[36px] px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-[11px] font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0 transition duration-150"
+          >
+            {copiedApkUrl ? (
+              <Check className="w-3.5 h-3.5 text-emerald-600" />
+            ) : (
+              <Copy className="w-3.5 h-3.5" />
+            )}
+            <span>{copiedApkUrl ? 'Copié' : 'Copier le lien'}</span>
+          </button>
+        </div>
       </div>
     </div>
   ) : null;
@@ -400,9 +468,9 @@ export const AppDownloadHubModal: React.FC<{
   const iosCard = (
     <div
       key="ios"
-      className={`rounded-2xl p-4 sm:p-5 border transition ${
+      className={`rounded-2xl p-4 sm:p-5 border transition duration-150 ${
         isIOS
-          ? 'bg-blue-50/90 dark:bg-blue-950/30 border-blue-400 dark:border-blue-700 shadow-sm'
+          ? 'bg-blue-50/85 dark:bg-blue-950/25 border-blue-400 dark:border-blue-700'
           : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800'
       }`}
     >
@@ -410,17 +478,15 @@ export const AppDownloadHubModal: React.FC<{
         <div className="w-11 h-11 rounded-xl bg-slate-900 dark:bg-slate-700 text-white flex items-center justify-center shrink-0">
           <AppleIcon className="w-6 h-6" />
         </div>
-        <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <h4 className="text-base font-bold text-slate-900 dark:text-white">
-              iPhone & iPad (Application Web PWA)
-            </h4>
-            {isIOS && (
-              <span className="px-2 py-0.5 rounded-md bg-blue-600 text-white text-[10px] font-bold">
-                Recommandé pour votre appareil
-              </span>
-            )}
-          </div>
+        <div className="min-w-0">
+          {isIOS && (
+            <p className="text-[11px] font-semibold text-blue-700 dark:text-blue-400 mb-0.5">
+              Recommandé pour votre appareil
+            </p>
+          )}
+          <h4 className="text-base font-bold text-slate-900 dark:text-white">
+            iPhone & iPad (Application Web PWA)
+          </h4>
           <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
             Ajout direct à l’écran d’accueil via Safari, avec mode hors-ligne intégré.
           </p>
@@ -430,7 +496,7 @@ export const AppDownloadHubModal: React.FC<{
       <button
         type="button"
         onClick={() => setView('ios-guide')}
-        className="mt-4 inline-flex items-center justify-center gap-2 w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-amber-500 dark:hover:bg-amber-400 text-white dark:text-slate-950 font-bold text-sm transition"
+        className="mt-4 inline-flex items-center justify-center gap-2 w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-amber-500 dark:hover:bg-amber-400 text-white dark:text-slate-950 font-bold text-sm transition duration-150 whitespace-nowrap"
       >
         <AppleIcon className="w-4 h-4 shrink-0" />
         <span>Installer sur iPhone / iPad</span>
@@ -444,9 +510,9 @@ export const AppDownloadHubModal: React.FC<{
   const webCard = (
     <div
       key="web"
-      className={`rounded-2xl p-4 sm:p-5 border transition ${
+      className={`rounded-2xl p-4 sm:p-5 border transition duration-150 ${
         isDesktop
-          ? 'bg-amber-50/90 dark:bg-amber-950/25 border-amber-400 dark:border-amber-700 shadow-sm'
+          ? 'bg-amber-50/85 dark:bg-amber-950/20 border-amber-400 dark:border-amber-700'
           : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800'
       }`}
     >
@@ -454,33 +520,51 @@ export const AppDownloadHubModal: React.FC<{
         <div className="w-11 h-11 rounded-xl bg-amber-600 text-white flex items-center justify-center shrink-0">
           <Globe className="w-6 h-6" />
         </div>
-        <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <h4 className="text-base font-bold text-slate-900 dark:text-white">
-              Version Web en ligne
-            </h4>
-            {isDesktop && (
-              <span className="px-2 py-0.5 rounded-md bg-amber-600 text-white text-[10px] font-bold">
-                Recommandé pour votre appareil
-              </span>
-            )}
-          </div>
+        <div className="min-w-0">
+          {isDesktop && (
+            <p className="text-[11px] font-semibold text-amber-700 dark:text-amber-400 mb-0.5">
+              Recommandé pour votre appareil
+            </p>
+          )}
+          <h4 className="text-base font-bold text-slate-900 dark:text-white">
+            Version Web en ligne
+          </h4>
           <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
             Accès immédiat depuis tout navigateur Windows, macOS ou mobile, sans installation obligatoire.
           </p>
         </div>
       </div>
 
-      <a
-        href={OFFICIAL_WEB_URL}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="mt-4 inline-flex items-center justify-center gap-2 w-full min-h-[44px] px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-900 dark:text-white font-bold text-sm transition"
-      >
-        <Globe className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />
-        <span>Utiliser la version Web</span>
-        <ExternalLink className="w-3.5 h-3.5 opacity-70 shrink-0" />
-      </a>
+      <div className="mt-4 space-y-2.5">
+        <a
+          href={OFFICIAL_WEB_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center justify-center gap-2 w-full min-h-[44px] px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-900 dark:text-white font-bold text-sm transition duration-150 whitespace-nowrap"
+        >
+          <Globe className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />
+          <span>Utiliser la version Web</span>
+          <ExternalLink className="w-3.5 h-3.5 opacity-70 shrink-0" />
+        </a>
+
+        {!isIOS && isInstallable && !isInstalled && !nativeInstallDone && onNativePwaInstall && (
+          <button
+            type="button"
+            onClick={() => void handleNativePwaInstall()}
+            className="inline-flex items-center justify-center gap-2 w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-semibold text-xs transition duration-150 whitespace-nowrap"
+          >
+            <Download className="w-4 h-4 shrink-0" />
+            <span>Installer directement via le navigateur (PWA)</span>
+          </button>
+        )}
+
+        {(nativeInstallDone || isInstalled) && (
+          <p className="flex items-center justify-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400 pt-1">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>Application Web installée sur cet appareil</span>
+          </p>
+        )}
+      </div>
     </div>
   );
 
@@ -500,12 +584,17 @@ export const AppDownloadHubModal: React.FC<{
       role="dialog"
       aria-modal="true"
       aria-labelledby="download-hub-title"
+      onClick={onClose}
     >
-      <div className="w-full max-w-xl rounded-3xl bg-[#F8F9FA] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 p-5 sm:p-6 shadow-2xl max-h-[92vh] overflow-y-auto">
+      <div
+        className="w-full max-w-xl rounded-t-3xl sm:rounded-3xl bg-[#F8F9FA] dark:bg-slate-950 border border-slate-200 dark:border-slate-800 p-5 sm:p-6 shadow-2xl max-h-[92vh] overflow-y-auto"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="sm:hidden w-10 h-1 rounded-full bg-slate-300 dark:bg-slate-700 mx-auto mb-3.5" aria-hidden="true" />
         <div className="flex items-start justify-between gap-4">
           <div>
             <p className="text-xs font-semibold text-amber-700 dark:text-amber-400">
-              Appareil détecté : {getPlatformLabel(devicePlatform)}
+              Appareil détecté · {getPlatformLabel(devicePlatform)}
             </p>
             <h3 id="download-hub-title" className="text-xl font-bold text-slate-900 dark:text-white mt-0.5">
               {view === 'ios-guide'
@@ -516,7 +605,7 @@ export const AppDownloadHubModal: React.FC<{
           <button
             type="button"
             onClick={onClose}
-            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-200/70 dark:hover:bg-slate-800"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-200/70 dark:hover:bg-slate-800 transition-colors duration-150"
             aria-label="Fermer"
           >
             <X className="w-5 h-5" />
@@ -530,7 +619,7 @@ export const AppDownloadHubModal: React.FC<{
             <button
               type="button"
               onClick={() => setView('hub')}
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
+              className="inline-flex items-center gap-1.5 min-h-[40px] text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors duration-150"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               <span>Retour aux options de téléchargement</span>
@@ -539,13 +628,13 @@ export const AppDownloadHubModal: React.FC<{
             <IOSGuideSteps />
 
             <div className="flex items-center justify-between gap-2 p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
-              <span className="text-xs text-slate-600 dark:text-slate-300 truncate">
+              <span className="text-xs font-mono text-slate-600 dark:text-slate-300 truncate">
                 {OFFICIAL_WEB_URL}
               </span>
               <button
                 type="button"
                 onClick={handleCopySafariLink}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-xs font-semibold shrink-0"
+                className="inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-semibold whitespace-nowrap shrink-0 transition duration-150"
               >
                 {copiedUrl ? (
                   <Check className="w-3.5 h-3.5 text-emerald-600" />
@@ -561,7 +650,7 @@ export const AppDownloadHubModal: React.FC<{
         <button
           type="button"
           onClick={onClose}
-          className="mt-5 w-full min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 font-semibold text-sm hover:bg-slate-50 dark:hover:bg-slate-800 transition"
+          className="mt-5 w-full min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 font-semibold text-sm hover:bg-slate-50 dark:hover:bg-slate-800 transition duration-150"
         >
           Fermer
         </button>
@@ -574,7 +663,7 @@ export const PWAInstallButton: React.FC<{
   variant?: 'compact' | 'prominent' | 'dashboard';
   showWhenInstalled?: boolean;
 }> = ({ variant = 'compact', showWhenInstalled = false }) => {
-  const { isInstalled, isIOS, isAndroid, devicePlatform } = usePWAInstall();
+  const { isInstalled, isInstallable, isIOS, isAndroid, devicePlatform, install } = usePWAInstall();
   const [showModal, setShowModal] = useState(false);
 
   if (isInstalled && !showWhenInstalled) {
@@ -597,10 +686,10 @@ export const PWAInstallButton: React.FC<{
 
   const buttonClass =
     variant === 'prominent'
-      ? 'inline-flex items-center justify-center gap-2 min-h-[48px] px-5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-semibold text-sm whitespace-nowrap shrink-0 transition'
+      ? 'inline-flex items-center justify-center gap-2 min-h-[48px] px-5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-semibold text-sm whitespace-nowrap shrink-0 transition duration-150'
       : variant === 'dashboard'
-        ? 'inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm whitespace-nowrap shrink-0 shadow-xs transition'
-        : 'inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-xl bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 font-semibold text-xs whitespace-nowrap shrink-0 hover:opacity-90 transition';
+        ? 'inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm whitespace-nowrap shrink-0 shadow-xs transition duration-150'
+        : 'inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-xl bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 font-semibold text-xs whitespace-nowrap shrink-0 hover:opacity-90 transition duration-150';
 
   return (
     <>
@@ -614,6 +703,9 @@ export const PWAInstallButton: React.FC<{
         onClose={() => setShowModal(false)}
         devicePlatform={devicePlatform}
         isIOS={isIOS}
+        isInstallable={isInstallable}
+        isInstalled={isInstalled}
+        onNativePwaInstall={install}
       />
     </>
   );

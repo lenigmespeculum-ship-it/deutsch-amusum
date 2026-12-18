@@ -26,15 +26,15 @@ import {
 import { useApp } from '../context/AppContext';
 import { BADGE_CATALOG, GAMES_CATALOG, LEVEL_COLORS } from '../lib/gamesMeta';
 import { GENERATED_IMAGES, SafeImage } from '../components/common/VisualAssets';
-import { PWAInstallButton } from '../components/pwa/PWAComponents';
+import { OFFICIAL_WEB_URL, PWAInstallButton } from '../components/pwa/PWAComponents';
 import { auth, sendEmailVerification, sendPasswordResetEmail } from '../lib/firebase';
 import type { CefrLevel } from '../types/learning';
 
 const getDirectAppUrl = (): string => {
-  if (typeof window !== 'undefined' && window.location?.origin) {
+  if (typeof window !== 'undefined' && window.location?.hostname === 'deutsch-amusum.netlify.app') {
     return window.location.origin;
   }
-  return 'https://ais-pre-xdgamzjpfeoaaaxchbya4z-232812026666.europe-west2.run.app';
+  return OFFICIAL_WEB_URL;
 };
 
 const QuickShareButton: React.FC<{ variant?: 'dashboard' | 'settings' }> = ({
