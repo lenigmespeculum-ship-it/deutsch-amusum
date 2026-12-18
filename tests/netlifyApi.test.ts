@@ -63,9 +63,15 @@ test('Netlify redirect paths: /api/*, /.netlify/functions/api/*, and /* splat al
 test('Auth routes: /api/auth/capabilities, validate-email, send-code, verify-code', async () => {
   const capRes = await invokeNetlifyHandler({ path: '/api/auth/capabilities' });
   assert.equal(capRes.statusCode, 200);
-  const capData = parseJsonBody<{ mxCheckEnabled: boolean; disposableCheckEnabled: boolean }>(capRes);
+  const capData = parseJsonBody<{
+    smtpOtpEnabled: boolean;
+    firebaseEmailVerificationEnabled: boolean;
+    mxCheckEnabled: boolean;
+    disposableCheckEnabled: boolean;
+  }>(capRes);
   assert.equal(capData.mxCheckEnabled, true);
   assert.equal(capData.disposableCheckEnabled, true);
+  assert.equal(capData.firebaseEmailVerificationEnabled, true);
 
   const invalidEmailRes = await invokeNetlifyHandler({
     method: 'POST',
@@ -86,7 +92,7 @@ test('Auth routes: /api/auth/capabilities, validate-email, send-code, verify-cod
     path: '/api/auth/verify-code',
     body: { email: 'test@gmail.com', code: '123456' },
   });
-  assert.equal(verifyCodeRes.statusCode, 400);
+  assert.equal(verifyCodeRes.statusCode, capData.smtpOtpEnabled ? 400 : 503);
 });
 
 test('Learning content routes: bank-stats, curriculum, dictionary, media, questions', async () => {

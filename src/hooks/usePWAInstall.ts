@@ -5,11 +5,42 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
 }
 
+export type DevicePlatform =
+  | 'android'
+  | 'ios-iphone'
+  | 'ios-ipad'
+  | 'windows'
+  | 'macos'
+  | 'other';
+
+export function detectDevicePlatform(): DevicePlatform {
+  if (typeof window === 'undefined') return 'other';
+  const ua = window.navigator.userAgent.toLowerCase();
+  const platform = (window.navigator.platform || '').toLowerCase();
+  const maxTouchPoints = window.navigator.maxTouchPoints || 0;
+
+  if (/android/.test(ua)) {
+    return 'android';
+  }
+  if (/iphone|ipod/.test(ua)) {
+    return 'ios-iphone';
+  }
+  if (/ipad/.test(ua) || (platform === 'macintel' && maxTouchPoints > 1)) {
+    return 'ios-ipad';
+  }
+  if (/windows|win32|win64/.test(ua) || platform.includes('win')) {
+    return 'windows';
+  }
+  if (/macintosh|mac os x/.test(ua) || platform.includes('mac')) {
+    return 'macos';
+  }
+  return 'other';
+}
+
 export function usePWAInstall() {
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [isInstalled, setIsInstalled] = useState(false);
-  const [isIOS, setIsIOS] = useState(false);
-  const [isAndroid, setIsAndroid] = useState(false);
+  const [devicePlatform, setDevicePlatform] = useState<DevicePlatform>('other');
 
   useEffect(() => {
     const isStandalone =
@@ -17,9 +48,7 @@ export function usePWAInstall() {
       (window.navigator as unknown as { standalone?: boolean }).standalone === true;
     setIsInstalled(isStandalone);
 
-    const ua = window.navigator.userAgent.toLowerCase();
-    setIsIOS(/iphone|ipad|ipod/.test(ua));
-    setIsAndroid(/android/.test(ua));
+    setDevicePlatform(detectDevicePlatform());
 
     const handleBeforeInstallPrompt = (e: Event) => {
       e.preventDefault();
@@ -52,11 +81,15 @@ export function usePWAInstall() {
     return false;
   };
 
+  const isIOS = devicePlatform === 'ios-iphone' || devicePlatform === 'ios-ipad';
+  const isAndroid = devicePlatform === 'android';
+
   return {
     isInstallable: !!deferredPrompt,
     isInstalled,
     isIOS,
     isAndroid,
+    devicePlatform,
     install,
   };
 }

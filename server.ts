@@ -1,4 +1,5 @@
 import express from 'express';
+import fs from 'fs';
 import path from 'path';
 import dotenv from 'dotenv';
 import { createApiApp } from './server/app.ts';
@@ -7,6 +8,25 @@ dotenv.config();
 
 async function createServer() {
   const app = createApiApp();
+
+  // Always serve the Android APK binary with the exact Android package MIME type (never SPA HTML)
+  app.get('/deutsch-amusum.apk', (req, res, next) => {
+    const prodApk = path.resolve(process.cwd(), 'dist', 'deutsch-amusum.apk');
+    const devApk = path.resolve(process.cwd(), 'public', 'deutsch-amusum.apk');
+    const apkPath = fs.existsSync(prodApk) ? prodApk : fs.existsSync(devApk) ? devApk : null;
+    if (!apkPath) {
+      return next();
+    }
+    const stat = fs.statSync(apkPath);
+    res.setHeader('Content-Type', 'application/vnd.android.package-archive');
+    res.setHeader('Content-Disposition', 'attachment; filename="deutsch-amusum.apk"');
+    res.setHeader('Content-Length', String(stat.size));
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    if (req.method === 'HEAD') {
+      return res.status(200).end();
+    }
+    return res.sendFile(apkPath);
+  });
 
   const isProd = process.env.NODE_ENV === 'production';
   if (!isProd) {

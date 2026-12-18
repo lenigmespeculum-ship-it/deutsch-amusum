@@ -179,6 +179,7 @@ export const DashboardScreen: React.FC = () => {
               </button>
             )}
             <QuickShareButton variant="dashboard" />
+            <PWAInstallButton variant="dashboard" />
           </div>
         </div>
 
@@ -597,10 +598,10 @@ export const SettingsScreen: React.FC = () => {
 
         <div className="p-5 flex items-center justify-between gap-4">
           <div>
-            <p className="text-sm font-semibold">Application installable (PWA)</p>
-            <p className="text-xs text-slate-500">Installez Deutsch Amusum sur votre écran d’accueil.</p>
+            <p className="text-sm font-semibold">Télécharger l’application (Android APK, iPhone/iPad & Web)</p>
+            <p className="text-xs text-slate-500">Accédez au fichier APK Android, au guide Safari iOS ou à la version Web.</p>
           </div>
-          <PWAInstallButton variant="compact" />
+          <PWAInstallButton variant="compact" showWhenInstalled />
         </div>
 
         <div className="p-5 flex items-center justify-between gap-4">

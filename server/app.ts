@@ -2,7 +2,6 @@ import express from 'express';
 import compression from 'compression';
 import fs from 'fs';
 import path from 'path';
-import crypto from 'crypto';
 import dns from 'dns';
 import { fileURLToPath } from 'url';
 import nodemailer from 'nodemailer';
@@ -11,6 +10,7 @@ import {
   AiTutorService,
   USER_FACING_HIGH_DEMAND_MESSAGE,
 } from './aiTutorService.ts';
+import { OtpService, type OtpChallengeStore } from './otpService.ts';
 
 const DISPOSABLE_EMAIL_DOMAINS = new Set([
   '10minutemail.com',
@@ -37,13 +37,6 @@ const DISPOSABLE_EMAIL_DOMAINS = new Set([
   'yopmail.fr',
   'yopmail.net',
 ]);
-
-interface OtpChallenge {
-  hash: string;
-  expiresAt: number;
-  attempts: number;
-  lastSentAt: number;
-}
 
 const VALID_LEVELS = new Set(['A1', 'A2', 'B1', 'B2', 'C1', 'C2']);
 const VALID_GAMES = new Set([
@@ -103,10 +96,6 @@ function resolveDataDir(): string {
   return candidates[0];
 }
 
-function isSmtpConfigured(): boolean {
-  return Boolean(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS);
-}
-
 async function verifyEmailAddressDeliverability(
   rawEmail: unknown
 ): Promise<{ ok: true; email: string } | { ok: false; error: string }> {
@@ -142,24 +131,54 @@ async function verifyEmailAddressDeliverability(
   return { ok: true, email };
 }
 
-export function createApiApp(): express.Express {
-  const otpSecret = process.env.OTP_SECRET || crypto.randomBytes(32).toString('hex');
-  const otpChallenges = new Map<string, OtpChallenge>();
+export interface CreateApiAppOptions {
+  otpService?: OtpService;
+  otpStore?: OtpChallengeStore | null;
+}
+
+export function createApiApp(options: CreateApiAppOptions = {}): express.Express {
   const dataDir = resolveDataDir();
 
-  // In-memory data cache for fast responses (persists across warm serverless invocations)
+  // In-memory data cache for read-only bundled JSON (persists across warm serverless invocations)
   const levelBankCache = new Map<string, unknown[]>();
   let curriculumCache: unknown = null;
   let dictionaryCache: unknown[] | null = null;
   let mediaCache: unknown[] | null = null;
   let statsCache: unknown = null;
 
-  function hashOtpCode(email: string, code: string): string {
-    return crypto
-      .createHmac('sha256', otpSecret)
-      .update(`${email.toLowerCase()}:${code}`)
-      .digest('hex');
-  }
+  const otpService =
+    options.otpService ??
+    new OtpService({
+      store: options.otpStore,
+      mailer: {
+        async sendCodeEmail({ email, code }) {
+          const port = Number(process.env.SMTP_PORT) || 587;
+          const transporter = nodemailer.createTransport({
+            host: process.env.SMTP_HOST,
+            port,
+            secure: port === 465,
+            auth: {
+              user: process.env.SMTP_USER,
+              pass: process.env.SMTP_PASS,
+            },
+          });
+
+          const fromAddr = process.env.SMTP_FROM || process.env.SMTP_USER;
+          await transporter.sendMail({
+            from: `"DEUTSCH AMUSUM" <${fromAddr}>`,
+            to: email,
+            subject: `Votre code de vérification Deutsch Amusum : ${code}`,
+            text: `Willkommen bei Deutsch Amusum!\n\nVotre code de vérification à 6 chiffres est : ${code}\nCe code expire dans 10 minutes.\n\nSi vous n'êtes pas à l'origine de cette demande, ignorez cet e-mail.`,
+            html: `<div style="font-family:sans-serif;max-width:480px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:16px;">
+              <h2 style="margin:0 0 12px;color:#0f172a;">DEUTSCH AMUSUM</h2>
+              <p style="color:#334155;font-size:14px;">Willkommen! Voici votre code de vérification à 6 chiffres pour confirmer votre adresse e-mail :</p>
+              <div style="margin:20px 0;padding:16px;background:#f8fafc;border-radius:12px;text-align:center;font-size:28px;font-weight:bold;letter-spacing:6px;color:#d97706;">${code}</div>
+              <p style="color:#64748b;font-size:12px;">Ce code est valable 10 minutes. Ne le partagez avec personne.</p>
+            </div>`,
+          });
+        },
+      },
+    });
 
   function loadJsonFile<T>(filename: string): T {
     const safeName = path.basename(filename);
@@ -222,10 +241,12 @@ export function createApiApp(): express.Express {
   app.get('/api/health', (_req, res) => {
     try {
       const stats = getBankStats();
+      const otpCaps = otpService.getCapabilities();
       res.json({
         ok: true,
         aiConfigured: Boolean(process.env.GEMINI_API_KEY),
-        smtpOtpEnabled: isSmtpConfigured(),
+        smtpOtpEnabled: otpCaps.smtpOtpEnabled,
+        otpPersistenceAvailable: otpCaps.otpPersistenceAvailable,
         stats,
       });
     } catch {
@@ -234,8 +255,12 @@ export function createApiApp(): express.Express {
   });
 
   app.get('/api/auth/capabilities', (_req, res) => {
+    const otpCaps = otpService.getCapabilities();
     res.json({
-      smtpOtpEnabled: isSmtpConfigured(),
+      smtpOtpEnabled: otpCaps.smtpOtpEnabled,
+      otpPersistenceAvailable: otpCaps.otpPersistenceAvailable,
+      otpSecretConfigured: otpCaps.otpSecretConfigured,
+      firebaseEmailVerificationEnabled: otpCaps.firebaseEmailVerificationEnabled,
       mxCheckEnabled: true,
       disposableCheckEnabled: true,
     });
@@ -255,125 +280,48 @@ export function createApiApp(): express.Express {
       return res.status(400).json({ sent: false, error: check.error });
     }
 
-    if (!isSmtpConfigured()) {
-      return res.status(503).json({
-        sent: false,
-        smtpOtpEnabled: false,
-        mxVerified: true,
-        error:
-          'Le serveur SMTP (SMTP_HOST, SMTP_USER, SMTP_PASS) n’est pas encore configuré pour envoyer des codes à 6 chiffres. Utilisez la vérification par lien e-mail Firebase ou Google Sign-In.',
-      });
-    }
-
-    const now = Date.now();
-    const existing = otpChallenges.get(check.email);
-    if (existing && now - existing.lastSentAt < 60_000) {
-      const waitSec = Math.ceil((60_000 - (now - existing.lastSentAt)) / 1000);
-      return res.status(429).json({
-        sent: false,
-        error: `Veuillez patienter ${waitSec}s avant de demander un nouveau code.`,
-      });
-    }
-
-    const code = String(crypto.randomInt(100000, 999999));
-    const hash = hashOtpCode(check.email, code);
-
     try {
-      const port = Number(process.env.SMTP_PORT) || 587;
-      const transporter = nodemailer.createTransport({
-        host: process.env.SMTP_HOST,
-        port,
-        secure: port === 465,
-        auth: {
-          user: process.env.SMTP_USER,
-          pass: process.env.SMTP_PASS,
-        },
-      });
-
-      const fromAddr = process.env.SMTP_FROM || process.env.SMTP_USER;
-      await transporter.sendMail({
-        from: `"DEUTSCH AMUSUM" <${fromAddr}>`,
-        to: check.email,
-        subject: `Votre code de vérification Deutsch Amusum : ${code}`,
-        text: `Willkommen bei Deutsch Amusum!\n\nVotre code de vérification à 6 chiffres est : ${code}\nCe code expire dans 10 minutes.\n\nSi vous n'êtes pas à l'origine de cette demande, ignorez cet e-mail.`,
-        html: `<div style="font-family:sans-serif;max-width:480px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:16px;">
-          <h2 style="margin:0 0 12px;color:#0f172a;">DEUTSCH AMUSUM</h2>
-          <p style="color:#334155;font-size:14px;">Willkommen! Voici votre code de vérification à 6 chiffres pour confirmer votre adresse e-mail :</p>
-          <div style="margin:20px 0;padding:16px;background:#f8fafc;border-radius:12px;text-align:center;font-size:28px;font-weight:bold;letter-spacing:6px;color:#d97706;">${code}</div>
-          <p style="color:#64748b;font-size:12px;">Ce code est valable 10 minutes. Ne le partagez avec personne.</p>
-        </div>`,
-      });
-
-      otpChallenges.set(check.email, {
-        hash,
-        expiresAt: now + 10 * 60_000,
-        attempts: 0,
-        lastSentAt: now,
-      });
-
-      return res.json({ sent: true, smtpOtpEnabled: true, expiresInSec: 600 });
+      const result = await otpService.sendCode(check.email);
+      if (!result.ok) {
+        return res.status(result.status).json({
+          sent: false,
+          smtpOtpEnabled: result.smtpOtpEnabled,
+          mxVerified: true,
+          error: result.error,
+        });
+      }
+      return res.json({ sent: true, smtpOtpEnabled: true, expiresInSec: result.expiresInSec });
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Erreur SMTP';
       console.error('OTP email error:', msg);
       return res.status(502).json({
         sent: false,
-        error: 'Échec de l’envoi de l’e-mail de vérification. Vérifiez la configuration SMTP.',
+        error: 'Échec de l’envoi ou de la sauvegarde du code de vérification.',
       });
     }
   });
 
-  app.post('/api/auth/verify-code', (req, res) => {
+  app.post('/api/auth/verify-code', async (req, res) => {
     const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
     const code = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
 
-    if (!email || !/^\d{6}$/.test(code)) {
-      return res.status(400).json({ verified: false, error: 'Veuillez saisir un code à 6 chiffres valide.' });
-    }
-
-    const challenge = otpChallenges.get(email);
-    if (!challenge) {
-      return res.status(400).json({
+    try {
+      const result = await otpService.verifyCode(email, code);
+      if (!result.ok) {
+        return res.status(result.status).json({
+          verified: false,
+          error: result.error,
+        });
+      }
+      return res.json({ verified: true, verificationProof: result.verificationProof });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Erreur OTP';
+      console.error('OTP verify error:', msg);
+      return res.status(503).json({
         verified: false,
-        error: 'Aucun code actif pour cette adresse e-mail. Demandez un nouveau code.',
+        error: 'Service de vérification temporairement indisponible. Utilisez la vérification par e-mail Firebase.',
       });
     }
-
-    if (Date.now() > challenge.expiresAt) {
-      otpChallenges.delete(email);
-      return res.status(400).json({
-        verified: false,
-        error: 'Ce code a expiré. Veuillez en demander un nouveau.',
-      });
-    }
-
-    challenge.attempts += 1;
-    if (challenge.attempts > 5) {
-      otpChallenges.delete(email);
-      return res.status(429).json({
-        verified: false,
-        error: 'Trop de tentatives erronées. Demandez un nouveau code.',
-      });
-    }
-
-    const candidateHash = hashOtpCode(email, code);
-    const a = Buffer.from(candidateHash, 'hex');
-    const b = Buffer.from(challenge.hash, 'hex');
-    const match = a.length === b.length && crypto.timingSafeEqual(a, b);
-
-    if (!match) {
-      return res.status(400).json({
-        verified: false,
-        error: `Code incorrect (${5 - challenge.attempts} essai(s) restant(s)).`,
-      });
-    }
-
-    otpChallenges.delete(email);
-    const proof = crypto
-      .createHmac('sha256', otpSecret)
-      .update(`verified:${email}:${Math.floor(Date.now() / 60000)}`)
-      .digest('hex');
-
-    return res.json({ verified: true, verificationProof: proof });
   });
 
   app.get('/api/bank-stats', (_req, res) => {
