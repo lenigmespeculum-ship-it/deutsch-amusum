@@ -28,6 +28,27 @@ async function createServer() {
     return res.sendFile(apkPath);
   });
 
+  // Serve Digital Asset Links JSON directly (never SPA HTML)
+  app.get('/.well-known/assetlinks.json', (req, res, next) => {
+    const prodAssetLinks = path.resolve(process.cwd(), 'dist', '.well-known', 'assetlinks.json');
+    const devAssetLinks = path.resolve(process.cwd(), 'public', '.well-known', 'assetlinks.json');
+    const filePath = fs.existsSync(prodAssetLinks)
+      ? prodAssetLinks
+      : fs.existsSync(devAssetLinks)
+        ? devAssetLinks
+        : null;
+    if (!filePath) {
+      return next();
+    }
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
+    if (req.method === 'HEAD') {
+      return res.status(200).end();
+    }
+    return res.sendFile(filePath);
+  });
+
   const isProd = process.env.NODE_ENV === 'production';
   if (!isProd) {
     // Prevent stale cached HTML or browser dev SWs from triggering Vite HMR sends while HMR is disabled

@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.deutschamusum.app",
+      "sha256_cert_fingerprints": [
+        "7A:7B:C7:44:29:6A:F2:64:67:29:62:8B:34:B7:FE:0E:5A:C0:7A:68:4B:AD:02:1C:6E:CA:C3:3E:BB:9D:6F:9E"
+      ]
+    }
+  }
+]
